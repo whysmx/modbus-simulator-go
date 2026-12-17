@@ -117,6 +117,8 @@ header h1 {
 }
 
 .version-badge {
+    appearance: none;
+    font-family: inherit;
     font-size: 0.78rem;
     font-weight: 600;
     letter-spacing: 0.08em;
@@ -126,6 +128,144 @@ header h1 {
     border: 1px solid rgba(240, 253, 250, 0.35);
     background: rgba(8, 47, 45, 0.35);
     color: #e6fffb;
+    cursor: pointer;
+    transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.version-badge:hover {
+    background: rgba(8, 47, 45, 0.58);
+    border-color: rgba(240, 253, 250, 0.7);
+}
+
+.version-badge:focus-visible {
+    outline: 2px solid #ffffff;
+    outline-offset: 3px;
+}
+
+.changelog-dialog {
+    width: min(640px, calc(100vw - 2rem));
+    max-width: none;
+    max-height: min(82vh, 760px);
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: var(--shadow-lg);
+}
+
+.changelog-dialog[open] {
+    display: flex;
+    flex-direction: column;
+}
+
+.changelog-dialog::backdrop {
+    background: rgba(15, 23, 42, 0.48);
+    backdrop-filter: blur(2px);
+    -webkit-backdrop-filter: blur(2px);
+}
+
+.changelog-dialog-header {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 1.2rem 1.5rem;
+    border-bottom: 1px solid var(--border);
+}
+
+.changelog-dialog-header h2 {
+    font-size: 1.15rem;
+    font-weight: 600;
+}
+
+.changelog-dialog-header p {
+    margin-top: 0.2rem;
+    color: var(--text-muted);
+    font-size: 0.88rem;
+}
+
+.changelog-close {
+    display: grid;
+    flex: 0 0 auto;
+    width: 2.25rem;
+    height: 2.25rem;
+    place-items: center;
+    border: 1px solid var(--border);
+    border-radius: 50%;
+    background: var(--surface-muted);
+    color: var(--text-muted);
+    font-size: 1.35rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.changelog-close:hover {
+    background: var(--surface-strong);
+    color: var(--text);
+}
+
+.changelog-close:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.changelog-dialog-body {
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0.5rem 1.5rem 1.25rem;
+}
+
+.changelog-list {
+    list-style: none;
+}
+
+.changelog-entry {
+    padding: 1rem 0;
+    border-bottom: 1px solid var(--border);
+}
+
+.changelog-entry:last-child {
+    border-bottom: 0;
+}
+
+.changelog-entry-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+}
+
+.changelog-version {
+    font-family: "Fira Code", monospace;
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--text);
+}
+
+.changelog-date {
+    color: var(--text-subtle);
+    font-size: 0.82rem;
+}
+
+.changelog-current {
+    padding: 0.12rem 0.5rem;
+    border-radius: 999px;
+    background: rgba(26, 125, 118, 0.12);
+    color: var(--accent-strong);
+    font-size: 0.75rem;
+    font-weight: 600;
+}
+
+.changelog-entry ul {
+    margin: 0.55rem 0 0 1.2rem;
+    color: var(--text-muted);
+}
+
+.changelog-entry ul li + li {
+    margin-top: 0.3rem;
 }
 
 .header-actions {

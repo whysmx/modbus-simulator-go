@@ -6,14 +6,14 @@
     <title>设备模拟器</title>
     <link rel="icon" type="image/svg+xml" sizes="any" href="/static/favicon.svg?v=20260202m2">
     <link rel="shortcut icon" href="/static/favicon.svg?v=20260202m2">
-    <link rel="stylesheet" href="/static/css/style.css?v=20261217m1">
+    <link rel="stylesheet" href="/static/css/style.css?v=20261217m3">
 </head>
 <body>
     <div class="container">
         <header>
             <div class="header-brand">
                 <h1>设备模拟器</h1>
-                <span class="version-badge">v2.2</span>
+                <button type="button" class="version-badge" id="versionBadge" aria-haspopup="dialog" aria-controls="changelogDialog" aria-label="当前版本 v2.3，查看更新日志">v2.3</button>
             </div>
             <div class="header-actions" id="headerActions"></div>
         </header>
@@ -164,8 +164,22 @@
         </div>
     </div>
 
+    <dialog id="changelogDialog" class="changelog-dialog" aria-labelledby="changelogTitle" aria-describedby="changelogDescription">
+        <div class="changelog-dialog-header">
+            <div>
+                <h2 id="changelogTitle">更新日志</h2>
+                <p id="changelogDescription">查看各版本的更新内容</p>
+            </div>
+            <button type="button" class="changelog-close" data-changelog-close aria-label="关闭更新日志" autofocus>×</button>
+        </div>
+        <div class="changelog-dialog-body">
+            <ol id="changelogList" class="changelog-list"></ol>
+        </div>
+    </dialog>
+
     <script src="/static/js/app.js?v=20261217m1"></script>
     <script src="/static/js/private_protocol.js?v=20261217m1"></script>
+    <script src="/static/js/changelog.js?v=20261217m3"></script>
 </body>
 </html>
 
