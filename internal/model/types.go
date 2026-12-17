@@ -62,7 +62,7 @@ type Slave struct {
 	ID        string `json:"id"`
 	ConnID    string `json:"connId"`
 	Name      string `json:"name"`
-	SlaveAddr int    `json:"slaveAddr"` // Valid range: 1-247 (per Modbus spec, 0=broadcast, 248-255=reserved)
+	SlaveAddr int    `json:"slaveAddr"` // 0 means any request address; 1-247 are strict Modbus slave addresses.
 }
 
 // Register represents a Modbus register with hex data

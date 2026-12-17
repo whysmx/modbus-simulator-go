@@ -6,14 +6,14 @@
     <title>设备模拟器</title>
     <link rel="icon" type="image/svg+xml" sizes="any" href="/static/favicon.svg?v=20260202m2">
     <link rel="shortcut icon" href="/static/favicon.svg?v=20260202m2">
-    <link rel="stylesheet" href="/static/css/style.css?v=20260423m24">
+    <link rel="stylesheet" href="/static/css/style.css?v=20261217m1">
 </head>
 <body>
     <div class="container">
         <header>
             <div class="header-brand">
                 <h1>设备模拟器</h1>
-                <span class="version-badge">v2.0</span>
+                <span class="version-badge">v2.2</span>
             </div>
             <div class="header-actions" id="headerActions"></div>
         </header>
@@ -29,6 +29,12 @@
                 <div class="tabs" id="tabHeaders"></div>
                 <div class="tab-content" id="tabContent">
                     <div class="empty-state">请从设备树中选择寄存器类型</div>
+                </div>
+                <div class="content-footer modbus-table-footer" id="modbusRegisterFooter">
+                    <div class="content-footer-actions modbus-table-footer-actions">
+                        <button type="button" class="btn btn-sm" data-modbus-table-action="add-register" disabled>添加数据</button>
+                        <button type="button" class="btn btn-sm" data-modbus-table-action="import" disabled>导入</button>
+                    </div>
                 </div>
             </section>
         </main>
@@ -52,7 +58,18 @@
                 </div>
                 <div class="form-group">
                     <label>从机地址（10进制）</label>
+                    <div class="address-mode" id="slaveAddrModeGroup">
+                        <label class="address-mode-option">
+                            <input type="radio" name="slaveAddrMode" value="specific" checked>
+                            <span>指定地址</span>
+                        </label>
+                        <label class="address-mode-option">
+                            <input type="radio" name="slaveAddrMode" value="any">
+                            <span>任意地址</span>
+                        </label>
+                    </div>
                     <input type="number" id="slaveAddr" min="1" max="247">
+                    <small>选择任意地址后，任意正常从机地址请求都会使用该设备数据响应。</small>
                 </div>
                 <div class="modal-actions">
                     <button type="button" class="btn" onclick="closeModal('connectionModal')">取消</button>
@@ -77,7 +94,7 @@
                 </div>
                 <div class="form-group">
                     <label>十六进制数据<span class="required">*</span></label>
-                    <input type="text" id="regHexData" pattern="[0-9A-Fa-f]+" required>
+                    <input type="text" id="regHexData" pattern="[0-9A-Fa-f]*">
                     <small>十六进制字符串 (0-9, A-F)。寄存器: 每个寄存器 4 个字符。线圈: 每 8 位 2 个字符。</small>
                     <small class="form-warn">清空并保存会删除该寄存器块。</small>
                     <small class="form-error" id="regHexError" style="display:none"></small>
@@ -140,15 +157,15 @@
                 </div>
                 <div class="form-group">
                     <label id="importFramesLabel">从报文导入数据 <span class="label-hint">(新增或更新寄存器数据)</span></label>
-                    <small class="hint-strong" id="importFramesHint">打开设备调试窗口，点击 <strong>获取数据</strong>/<strong>获取状态</strong>/<strong>获取报警</strong>/<strong>获取时间</strong> 将全部报文复制到这里：</small>
-                    <textarea id="importFrames" rows="10" placeholder="【发送】【12:12:21】【烟气分析仪】：<01 04 00 14 00 01 71 CE>&#10;【接收】【12:12:22】【烟气分析仪】：<01 04 02 00 01 78 F0>"></textarea>
+                    <small class="hint-strong" id="importFramesHint">打开设备调试窗口，将 <strong>发送/接收</strong> 或 <strong>侦听到Modbus指令/Modbus指令应答</strong> 报文复制到这里；侦听按收到的请求、应答按发送的响应自动配对。</small>
+                    <textarea id="importFrames" rows="10" placeholder="【调试】【11:02:45】【设备模拟】：侦听到Modbus指令: 02 04 00 05 00 02 61 F9&#10;【调试】【11:02:45】【设备模拟】：Modbus指令应答: 02 04 04 40 40 00 00 DC 90"></textarea>
                 </div>
             </form>
         </div>
     </div>
 
-    <script src="/static/js/app.js?v=20260423m5"></script>
-    <script src="/static/js/private_protocol.js?v=20260423private23"></script>
+    <script src="/static/js/app.js?v=20261217m1"></script>
+    <script src="/static/js/private_protocol.js?v=20261217m1"></script>
 </body>
 </html>
 

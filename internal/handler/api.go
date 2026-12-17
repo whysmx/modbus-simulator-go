@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
@@ -68,6 +69,24 @@ func validServiceType(serviceType model.ServiceType) bool {
 	}
 }
 
+func (h *APIHandler) nextAutoPort() int {
+	startPort := h.nextPort
+	if startPort < 1 {
+		startPort = 1
+	}
+	maxPort := startPort - 1
+	for _, conn := range h.store.GetAllConnections() {
+		if conn.Port > maxPort {
+			maxPort = conn.Port
+		}
+	}
+	nextPort := maxPort + 1
+	if nextPort < 1 || nextPort > 65535 {
+		return 0
+	}
+	return nextPort
+}
+
 func (h *APIHandler) getModbusConnection(w http.ResponseWriter, connID string) (*model.Connection, bool) {
 	conn, err := h.store.GetConnection(connID)
 	if err != nil {
@@ -89,6 +108,10 @@ func writeJSON(w http.ResponseWriter, status int, data interface{}) {
 
 func writeError(w http.ResponseWriter, status int, message string) {
 	writeJSON(w, status, ErrorResponse{Error: message})
+}
+
+func portInUseMessage(port int) string {
+	return fmt.Sprintf("端口 %d 已存在", port)
 }
 
 func (h *APIHandler) isDuplicateSlaveName(name, excludeSlaveID string) bool {
@@ -154,8 +177,11 @@ func (h *APIHandler) CreateConnection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if conn.Port == 0 {
-		conn.Port = h.nextPort
-		h.nextPort++
+		conn.Port = h.nextAutoPort()
+		if conn.Port == 0 {
+			writeError(w, http.StatusBadRequest, "no available port")
+			return
+		}
 	}
 
 	if err := h.store.CreateConnection(&conn); err != nil {
@@ -164,7 +190,7 @@ func (h *APIHandler) CreateConnection(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err == store.ErrPortInUse {
-			writeError(w, http.StatusBadRequest, "port already in use")
+			writeError(w, http.StatusBadRequest, portInUseMessage(conn.Port))
 			return
 		}
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -226,7 +252,7 @@ func (h *APIHandler) UpdateConnection(w http.ResponseWriter, r *http.Request, id
 			return
 		}
 		if err == store.ErrPortInUse {
-			writeError(w, http.StatusBadRequest, "port already in use")
+			writeError(w, http.StatusBadRequest, portInUseMessage(conn.Port))
 			return
 		}
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -279,8 +305,8 @@ func (h *APIHandler) CreateSlave(w http.ResponseWriter, r *http.Request, connID 
 	slave.ID = generateUUID()
 	slave.ConnID = connID
 
-	if slave.SlaveAddr < 1 || slave.SlaveAddr > 247 {
-		writeError(w, http.StatusBadRequest, "slaveAddr must be 1-247")
+	if slave.SlaveAddr < 0 || slave.SlaveAddr > 247 {
+		writeError(w, http.StatusBadRequest, "slaveAddr must be 0-247")
 		return
 	}
 
@@ -323,8 +349,8 @@ func (h *APIHandler) UpdateSlave(w http.ResponseWriter, r *http.Request, connID,
 	slave.ID = slaveID
 	slave.ConnID = connID
 
-	if slave.SlaveAddr < 1 || slave.SlaveAddr > 247 {
-		writeError(w, http.StatusBadRequest, "slaveAddr must be 1-247")
+	if slave.SlaveAddr < 0 || slave.SlaveAddr > 247 {
+		writeError(w, http.StatusBadRequest, "slaveAddr must be 0-247")
 		return
 	}
 

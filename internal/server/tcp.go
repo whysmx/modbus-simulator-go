@@ -103,6 +103,12 @@ func (s *TCPServer) StopAll() {
 }
 
 func (s *TCPServer) acceptLoop(pl *portListener, port int) {
+	const (
+		initialRetryDelay = 50 * time.Millisecond
+		maxRetryDelay     = time.Second
+	)
+	retryDelay := initialRetryDelay
+
 	for {
 		select {
 		case <-pl.done:
@@ -110,25 +116,36 @@ func (s *TCPServer) acceptLoop(pl *portListener, port int) {
 		default:
 		}
 
-		// Set accept timeout to allow checking done channel
-		if tcpListener, ok := pl.listener.(*net.TCPListener); ok {
-			tcpListener.SetDeadline(time.Now().Add(time.Second))
-		}
-
 		conn, err := pl.listener.Accept()
 		if err != nil {
-			if netErr, ok := err.(net.Error); ok && netErr.Timeout() {
-				continue
-			}
 			select {
 			case <-pl.done:
 				return
 			default:
 				log.Printf("Accept error on port %d: %v", port, err)
-				continue
 			}
+
+			timer := time.NewTimer(retryDelay)
+			select {
+			case <-pl.done:
+				if !timer.Stop() {
+					select {
+					case <-timer.C:
+					default:
+					}
+				}
+				return
+			case <-timer.C:
+			}
+
+			retryDelay *= 2
+			if retryDelay > maxRetryDelay {
+				retryDelay = maxRetryDelay
+			}
+			continue
 		}
 
+		retryDelay = initialRetryDelay
 		go s.handleConnection(conn, pl)
 	}
 }

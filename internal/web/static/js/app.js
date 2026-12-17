@@ -3,10 +3,13 @@ let deviceTree = [];
 let registerCache = {};
 let openTabs = [];
 let activeTab = null;
+let activeModbusTableTarget = null;
 // Changes are persisted immediately on edit.
 let expandedNodes = new Set(); // 存储展开的节点ID
 let importInProgress = false;
 let selectedTreeKey = null;
+const MODBUS_CATEGORY_STORAGE_KEY = 'modbusCustomCategories.v1';
+let customModbusCategories = loadCustomModbusCategories();
 
 // API functions
 const api = {
@@ -133,7 +136,27 @@ function formatRegTypeTitle(rt) {
 }
 
 function formatSlaveAddr(addr) {
+    if (Number(addr) === 0) return '任意地址';
     return String(addr).padStart(2, '0');
+}
+
+function getSlaveAddrMode() {
+    return document.querySelector('input[name="slaveAddrMode"]:checked')?.value || 'specific';
+}
+
+function setSlaveAddrMode(mode, addr = 1) {
+    const normalizedMode = mode === 'any' ? 'any' : 'specific';
+    document.querySelectorAll('input[name="slaveAddrMode"]').forEach(radio => {
+        radio.checked = radio.value === normalizedMode;
+    });
+
+    const input = document.getElementById('slaveAddr');
+    if (!input) return;
+    const anyAddr = normalizedMode === 'any';
+    input.disabled = anyAddr;
+    input.placeholder = anyAddr ? '任意地址' : '';
+    input.value = anyAddr ? '' : String(Number(addr) > 0 ? addr : 1);
+    if (!anyAddr) input.dataset.lastSpecificAddr = input.value;
 }
 
 function buildTreeKey(type, connId, slaveId, fc) {
@@ -174,7 +197,8 @@ function ensureModbusTreeFooter() {
     footer.className = 'tree-footer modbus-tree-footer';
     footer.innerHTML = `
         <div class="tree-footer-actions">
-            <button type="button" class="btn btn-sm" data-modbus-tree-action="add">新增</button>
+            <button type="button" class="btn btn-sm" data-modbus-tree-action="add-category">新增类别</button>
+            <button type="button" class="btn btn-sm" data-modbus-tree-action="add">新增设备</button>
             <button type="button" class="btn btn-sm" data-modbus-tree-action="edit">编辑</button>
             <button type="button" class="btn btn-sm" data-modbus-tree-action="copy">复制</button>
             <button type="button" class="btn btn-sm btn-danger" data-modbus-tree-action="delete">删除</button>
@@ -184,6 +208,10 @@ function ensureModbusTreeFooter() {
         const btn = event.target.closest('[data-modbus-tree-action]');
         if (!btn || btn.disabled) return;
         const action = btn.dataset.modbusTreeAction;
+        if (action === 'add-category') {
+            showAddModbusCategoryPrompt();
+            return;
+        }
         if (action === 'add') {
             openAddDeviceModal();
             return;
@@ -211,7 +239,7 @@ function updateModbusTreeActionState() {
     if (!footer) return;
     const hasTarget = !!getSelectedModbusTarget();
     footer.querySelectorAll('[data-modbus-tree-action]').forEach((btn) => {
-        btn.disabled = btn.dataset.modbusTreeAction === 'add' ? false : !hasTarget;
+        btn.disabled = ['add', 'add-category'].includes(btn.dataset.modbusTreeAction) ? false : !hasTarget;
     });
 }
 
@@ -291,9 +319,10 @@ const deviceNameCollator = new Intl.Collator('zh-Hans-CN', {
 });
 
 function setExpandState(expandEl, expanded) {
-    if (!expandEl) return;
-    expandEl.textContent = '›';
-    expandEl.classList.toggle('is-expanded', expanded);
+	if (!expandEl) return;
+	expandEl.textContent = '›';
+	expandEl.classList.toggle('is-expanded', expanded);
+	expandEl.closest('.tree-node-content')?.classList.toggle('is-expanded', expanded);
 }
 
 function getDeviceCategoryName(name) {
@@ -302,6 +331,54 @@ function getDeviceCategoryName(name) {
     const match = raw.match(/^[^_\-\s—]+/);
     return match ? match[0] : raw;
 }
+
+function normalizeModbusCategoryName(name) {
+    return String(name || '').trim();
+}
+
+function loadCustomModbusCategories() {
+    try {
+        const raw = localStorage.getItem(MODBUS_CATEGORY_STORAGE_KEY);
+        const list = raw ? JSON.parse(raw) : [];
+        return new Set((Array.isArray(list) ? list : [])
+            .map(normalizeModbusCategoryName)
+            .filter(Boolean));
+    } catch {
+        return new Set();
+    }
+}
+
+function saveCustomModbusCategories() {
+    localStorage.setItem(
+        MODBUS_CATEGORY_STORAGE_KEY,
+        JSON.stringify([...customModbusCategories].sort(deviceNameCollator.compare))
+    );
+}
+
+function addCustomModbusCategory(name) {
+    const category = normalizeModbusCategoryName(name);
+    if (!category) {
+        alert('请输入类别名称');
+        return false;
+    }
+    if (customModbusCategories.has(category)) {
+        alert('类别已存在');
+        return false;
+    }
+    customModbusCategories.add(category);
+    expandedNodes.add(`category-${category}`);
+    saveCustomModbusCategories();
+    renderTree();
+    return true;
+}
+
+function showAddModbusCategoryPrompt() {
+    const name = prompt('请输入类别名称');
+    if (name === null) return;
+    addCustomModbusCategory(name);
+}
+
+window.addModbusCategory = addCustomModbusCategory;
 
 function getFlattenedEndpoints() {
     const endpoints = [];
@@ -347,6 +424,12 @@ function getGroupedEndpoints(endpoints) {
         }
         group.items.push(item);
     });
+    customModbusCategories.forEach(category => {
+        if (!groups.some(entry => entry.category === category)) {
+            groups.push({category, items: []});
+        }
+    });
+    groups.sort((a, b) => deviceNameCollator.compare(a.category, b.category));
     return groups;
 }
 
@@ -365,13 +448,13 @@ function renderTree() {
         selectedTreeKey = null;
     }
 
-    if (!endpoints.length) {
+    const groups = getGroupedEndpoints(endpoints);
+    if (!groups.length) {
         container.innerHTML = '<div class="tree-empty">暂无设备</div>';
         applyTreeSelection();
         return;
     }
 
-    const groups = getGroupedEndpoints(endpoints);
     groups.forEach(group => {
         const groupEl = createCategoryGroupNode(group);
         container.appendChild(groupEl);
@@ -386,7 +469,7 @@ function createCategoryGroupNode(group) {
     const groupNodeId = `category-${group.category}`;
     const isExpanded = expandedNodes.has(groupNodeId);
     el.innerHTML = `
-        <div class="tree-node-content" data-type="category">
+        <div class="tree-node-content${isExpanded ? ' is-expanded' : ''}" data-type="category">
             <span class="tree-expand${isExpanded ? ' is-expanded' : ''}">›</span>
             <span class="tree-label tree-label-group">
                 <span class="tree-label-group-name">${group.category}</span>
@@ -569,8 +652,9 @@ async function openFirstRegTypeIfAny(conn, slave) {
         }
     });
 
-    const firstRt = regTypes.find(rt => (counts[rt.fc] || 0) > 0);
+    const firstRt = regTypes.find(rt => (counts[rt.fc] || 0) > 0) || regTypes[0];
     if (!firstRt) return;
+    setSelectedTreeKey(buildTreeKey('regtype', conn.id, slave.id, firstRt.fc));
     openRegisterTab(conn.id, slave, firstRt);
 }
 
@@ -613,6 +697,7 @@ function closeTab(tabId) {
         const tab = openTabs.find(t => t.id === activeTab);
         if (tab) loadTabContent(tab);
     } else {
+        updateModbusRegisterFooter(null);
         document.getElementById('tabContent').innerHTML = '<div class="empty-state">请从设备树中选择寄存器类型</div>';
     }
 }
@@ -630,6 +715,7 @@ function closeTabsByConnection(connId) {
         const tab = openTabs.find(t => t.id === activeTab);
         if (tab) loadTabContent(tab);
     } else {
+        updateModbusRegisterFooter(null);
         document.getElementById('tabContent').innerHTML = '<div class="empty-state">请从设备树中选择寄存器类型</div>';
     }
 }
@@ -647,6 +733,7 @@ function closeTabsBySlave(slaveId) {
         const tab = openTabs.find(t => t.id === activeTab);
         if (tab) loadTabContent(tab);
     } else {
+        updateModbusRegisterFooter(null);
         document.getElementById('tabContent').innerHTML = '<div class="empty-state">请从设备树中选择寄存器类型</div>';
     }
 }
@@ -689,19 +776,29 @@ async function loadTabContent(tab) {
                 </tbody>
             </table>
         </div>
-        ${renderModbusTableFooter(tab)}
     `;
+    content.classList.add('modbus-register-view');
+    updateModbusRegisterFooter(tab);
 }
 
 function renderModbusTableFooter(tab) {
-    return `
-        <div class="content-footer modbus-table-footer">
-            <div class="content-footer-actions modbus-table-footer-actions">
-                <button type="button" class="btn btn-sm" data-modbus-table-action="add-register" data-conn-id="${tab.connId}" data-slave-id="${tab.slave.id}">添加数据</button>
-                <button type="button" class="btn btn-sm" data-modbus-table-action="import" data-conn-id="${tab.connId}">导入</button>
-            </div>
-        </div>
-    `;
+    return '';
+}
+
+function updateModbusRegisterFooter(tab) {
+    const footer = document.getElementById('modbusRegisterFooter');
+    if (!footer) return;
+    activeModbusTableTarget = tab ? {
+        connId: tab.connId,
+        slaveId: tab.slave?.id || ''
+    } : null;
+    footer.classList.toggle('is-visible', !!activeModbusTableTarget);
+    footer.querySelectorAll('[data-modbus-table-action]').forEach((btn) => {
+        const hasTarget = !!activeModbusTableTarget?.connId;
+        btn.disabled = !hasTarget;
+        btn.dataset.connId = activeModbusTableTarget?.connId || '';
+        btn.dataset.slaveId = activeModbusTableTarget?.slaveId || '';
+    });
 }
 
 function renderRegisterRows(regs, tab, isBitType) {
@@ -938,6 +1035,20 @@ function refreshTab() {
         if (tab) loadTabContent(tab);
     }
 }
+
+window.resetModbusContent = function resetModbusContent() {
+    openTabs = [];
+    activeTab = null;
+    selectedTreeKey = null;
+    updateModbusRegisterFooter(null);
+    renderTabs();
+    applyTreeSelection();
+    const content = document.getElementById('tabContent');
+    if (content) {
+        content.classList.remove('modbus-register-view');
+        content.innerHTML = '<div class="empty-state">请从设备树中选择寄存器类型</div>';
+    }
+};
 
 // Import frames
 const IMPORT_NEW_CONN_VALUE = '__new__';
@@ -1179,13 +1290,13 @@ function configureImportModal(mode) {
     }
     if (hintEl) {
         hintEl.innerHTML = isPrivate
-            ? '报文将直接导入到当前连接。粘贴调试窗口中的 <strong>发送/接收</strong> 报文，系统会自动配对，并尽量识别导入内容是 <strong>ASCII</strong> 还是 <strong>Hex</strong>。'
-            : '打开设备调试窗口，点击 <strong>获取数据</strong>/<strong>获取状态</strong>/<strong>获取报警</strong>/<strong>获取时间</strong> 将全部报文复制到这里：';
+            ? '报文将直接导入到当前连接。粘贴调试窗口中的 <strong>发送/接收</strong> 报文，系统会自动配对，并支持 <strong>Hex</strong>、<strong>ASCII</strong>、<strong>Hex | ASCII</strong> 格式。'
+            : '打开设备调试窗口，将 <strong>发送/接收</strong> 或 <strong>侦听到Modbus指令/Modbus指令应答</strong> 报文复制到这里；侦听按收到的请求、应答按发送的响应自动配对。';
     }
     if (framesEl) {
         framesEl.placeholder = isPrivate
-            ? '【发送】【22:58:39】【高压电离室】：<0D>\n【接收】【22:58:40】【高压电离室】：<2E 30 30 30 30 20 20 20 2E 30 30 30 30 20 0D 0A>'
-            : '【发送】【12:12:21】【烟气分析仪】：<01 04 00 14 00 01 71 CE>\n【接收】【12:12:22】【烟气分析仪】：<01 04 02 00 01 78 F0>';
+            ? '【发送】 15:58:45.802 <5F 4D 65 61 73 5F 47 65 74 63 6F 6E 63 45 78 0D | _Meas_GetconcEx{13}>\n【接收】 15:58:48.655 <4F 4B 0A 0D | OK{10}{13}>'
+            : '【调试】【11:02:45】【设备模拟】：侦听到Modbus指令: 02 04 00 05 00 02 61 F9\n【调试】【11:02:45】【设备模拟】：Modbus指令应答: 02 04 04 40 40 00 00 DC 90';
     }
     if (connGroupEl) connGroupEl.style.display = fixedConn ? 'none' : '';
     if (connSelectEl) connSelectEl.required = !fixedConn;
@@ -1208,19 +1319,32 @@ if (tabContentEl) {
     tabContentEl.addEventListener('click', (event) => {
         const btn = event.target.closest('[data-modbus-table-action]');
         if (!btn) return;
-        if (btn.dataset.modbusTableAction === 'add-register') {
-            const connId = btn.dataset.connId || '';
-            const slaveId = btn.dataset.slaveId || '';
-            if (!connId || !slaveId) return;
-            showAddRegister(connId, slaveId);
-            return;
-        }
-        if (btn.dataset.modbusTableAction === 'import') {
-            const connId = btn.dataset.connId || '';
-            if (!connId) return;
-            openImportModal(IMPORT_MODE_MODBUS, {connId, lockConn: true});
-        }
+        handleModbusTableAction(btn);
     });
+}
+
+const modbusRegisterFooterEl = document.getElementById('modbusRegisterFooter');
+if (modbusRegisterFooterEl) {
+    modbusRegisterFooterEl.addEventListener('click', (event) => {
+        const btn = event.target.closest('[data-modbus-table-action]');
+        if (!btn || btn.disabled) return;
+        handleModbusTableAction(btn);
+    });
+}
+
+function handleModbusTableAction(btn) {
+    if (btn.dataset.modbusTableAction === 'add-register') {
+        const connId = btn.dataset.connId || activeModbusTableTarget?.connId || '';
+        const slaveId = btn.dataset.slaveId || activeModbusTableTarget?.slaveId || '';
+        if (!connId || !slaveId) return;
+        showAddRegister(connId, slaveId);
+        return;
+    }
+    if (btn.dataset.modbusTableAction === 'import') {
+        const connId = btn.dataset.connId || activeModbusTableTarget?.connId || '';
+        if (!connId) return;
+        openImportModal(IMPORT_MODE_MODBUS, {connId, lockConn: true});
+    }
 }
 
 function setImportSummary(html) {
@@ -1309,6 +1433,7 @@ async function importFrames(connId, rawText) {
     report.pairs = pairs.length;
 
     const affectedSlaves = new Set();
+    let firstAffectedTarget = null;
 
     for (const pair of pairs) {
         const req = parseRequest(pair.send.bytes, report);
@@ -1373,13 +1498,32 @@ async function importFrames(connId, rawText) {
         report.skippedBits += result.skippedBits;
         report.processed++;
         affectedSlaves.add(slave.id);
+        if (!firstAffectedTarget && (result.updatedRegisters > 0 || result.createdRegisters > 0)) {
+            firstAffectedTarget = {
+                connId,
+                slaveId: slave.id,
+                fc: req.functionCode
+            };
+        }
     }
 
     affectedSlaves.forEach(slaveId => {
         delete registerCache[slaveId];
     });
-    refreshTab();
     await loadTree();
+    if (firstAffectedTarget) {
+        const node = deviceTree.find(n => n.connection.id === firstAffectedTarget.connId);
+        const slave = node?.slaves.find(s => s.id === firstAffectedTarget.slaveId);
+        const regType = regTypes.find(rt => rt.fc === firstAffectedTarget.fc);
+        if (node && slave && regType) {
+            setSelectedTreeKey(buildTreeKey('regtype', node.connection.id, slave.id, regType.fc));
+            openRegisterTab(node.connection.id, slave, regType);
+        } else {
+            refreshTab();
+        }
+    } else {
+        refreshTab();
+    }
 
     return report;
 }
@@ -1477,55 +1621,162 @@ function parseFramePairs(text, report) {
     const entries = [];
 
     lines.forEach((line, idx) => {
-        const dirMatch = line.match(/(发送|接收)/);
-        if (!dirMatch) return;
-        const direction = dirMatch[1];
-        const deviceName = '';
+        const direction = detectModbusImportDirection(line);
+        if (!direction) return;
 
-        const hexMatch = line.match(/<([^>]+)>/);
-        if (!hexMatch) {
+        const rawPayload = extractModbusImportPayload(line);
+        if (!rawPayload) {
             report.parseErrors++;
             return;
         }
-        const parsed = parseHexPayload(hexMatch[1]);
+        const parsed = parseHexPayload(rawPayload);
         if (!parsed) {
             report.parseErrors++;
             return;
         }
 
         entries.push({
-            direction,
-            deviceName,
-            bytes: parsed.bytes,
+            direction: direction === 'request' ? '发送' : '接收',
+            deviceName: extractImportDeviceName(line),
+            bytes: normalizeModbusImportBytes(parsed.bytes),
             lineNo: idx + 1
         });
     });
 
-    const pending = new Map();
+    const pending = [];
     const pairs = [];
 
     entries.forEach(entry => {
-        const key = 'default';
         if (entry.direction === '发送') {
-            if (!pending.has(key)) pending.set(key, []);
-            pending.get(key).push(entry);
+            pending.push(entry);
             return;
         }
 
-        const queue = pending.get(key) || [];
-        if (!queue.length) {
+        const matchIndex = findLatestMatchingRequestIndex(pending, entry);
+        if (matchIndex < 0) {
             report.unmatchedReceives++;
             return;
         }
-        const send = queue.shift();
-        pairs.push({send, receive: entry, deviceName: key});
+
+        const [send] = pending.splice(matchIndex, 1);
+        pairs.push({send, receive: entry, deviceName: send.deviceName || entry.deviceName || 'default'});
     });
 
-    for (const queue of pending.values()) {
-        report.unmatchedSends += queue.length;
-    }
+    report.unmatchedSends += pending.length;
 
     return pairs;
+}
+
+function findLatestMatchingRequestIndex(pending, receiveEntry) {
+    for (let i = pending.length - 1; i >= 0; i--) {
+        if (modbusResponseMatchesRequest(pending[i].bytes, receiveEntry.bytes)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+function detectModbusImportDirection(line) {
+    if (/Modbus\s*指令\s*应答|指令\s*应答|应答/.test(line)) return 'response';
+    if (/侦听到?\s*Modbus\s*指令|侦听|接收到?\s*Modbus\s*指令|收到\s*Modbus\s*指令/.test(line)) return 'request';
+    if (/发送/.test(line)) return 'request';
+    if (/接收/.test(line)) return 'response';
+    return '';
+}
+
+function extractModbusImportPayload(line) {
+    const bracketPayload = chooseBestHexPayload([...line.matchAll(/<([^<>]+)>/g)].map(match => match[1]));
+    if (bracketPayload) {
+        return bracketPayload;
+    }
+
+    const markerMatch = line.match(/(?:侦听到?\s*Modbus\s*指令|接收到?\s*Modbus\s*指令|收到\s*Modbus\s*指令|Modbus\s*指令\s*应答|指令\s*应答|发送|接收|应答)\s*[:：]?\s*(.*)$/);
+    if (markerMatch) {
+        const markerPayload = chooseBestHexPayload([markerMatch[1]]);
+        if (markerPayload) return markerPayload;
+        return markerMatch[1].split(/[|｜]/)[0].trim();
+    }
+
+    const colonIndex = Math.max(line.lastIndexOf(':'), line.lastIndexOf('：'));
+    if (colonIndex >= 0) {
+        const tail = line.slice(colonIndex + 1);
+        const tailPayload = chooseBestHexPayload([tail]);
+        if (tailPayload) return tailPayload;
+        return tail.split(/[|｜]/)[0].trim();
+    }
+
+    return '';
+}
+
+function extractImportDeviceName(line) {
+    const matches = [...line.matchAll(/【([^】]+)】/g)].map(match => match[1].trim()).filter(Boolean);
+    if (matches.length >= 3) return matches[2];
+    return '';
+}
+
+function modbusResponseMatchesRequest(requestBytes, responseBytes) {
+    const req = parseRequestForPairing(requestBytes);
+    if (!req) return false;
+    return req.protocol === 'tcp'
+        ? tcpResponseMatchesRequest(responseBytes, req)
+        : rtuResponseMatchesRequest(responseBytes, req);
+}
+
+function parseRequestForPairing(bytes) {
+    const tcp = parseTCPRequest(bytes);
+    if (tcp) return tcp;
+    const rtu = parseRTURequest(bytes);
+    return rtu && !rtu.error ? rtu : null;
+}
+
+function tcpResponseMatchesRequest(bytes, req) {
+    if (bytes.length < 9) return false;
+    const transactionId = (bytes[0] << 8) | bytes[1];
+    const protocolId = (bytes[2] << 8) | bytes[3];
+    const length = (bytes[4] << 8) | bytes[5];
+    if (transactionId !== req.transactionId || protocolId !== 0 || length !== bytes.length - 6) return false;
+    return responsePduMatchesRequest(bytes.slice(6), req);
+}
+
+function rtuResponseMatchesRequest(bytes, req) {
+    if (bytes.length < 5 || !validateCRC(bytes)) return false;
+    return responsePduMatchesRequest(bytes.slice(0, -2), req);
+}
+
+function responsePduMatchesRequest(pdu, req) {
+    if (pdu.length < 2 || pdu[0] !== req.unitId) return false;
+    const functionCode = pdu[1];
+    if (functionCode & 0x80) {
+        return (functionCode & 0x7F) === req.functionCode && pdu.length === 3;
+    }
+    if (functionCode !== req.functionCode) return false;
+
+    if ([1, 2, 3, 4].includes(req.functionCode)) {
+        if (pdu.length < 3) return false;
+        const expectedBytes = req.functionCode === 1 || req.functionCode === 2
+            ? Math.ceil(req.quantity / 8)
+            : req.quantity * 2;
+        return pdu[2] === expectedBytes && pdu.length === 3 + pdu[2];
+    }
+
+    if (req.functionCode === 5 || req.functionCode === 6) {
+        return pdu.length === 6 &&
+            pdu[2] === ((req.startAddress >> 8) & 0xFF) &&
+            pdu[3] === (req.startAddress & 0xFF) &&
+            req.writeData?.length === 2 &&
+            pdu[4] === req.writeData[0] &&
+            pdu[5] === req.writeData[1];
+    }
+
+    if (req.functionCode === 15 || req.functionCode === 16) {
+        return pdu.length === 6 &&
+            pdu[2] === ((req.startAddress >> 8) & 0xFF) &&
+            pdu[3] === (req.startAddress & 0xFF) &&
+            pdu[4] === ((req.quantity >> 8) & 0xFF) &&
+            pdu[5] === (req.quantity & 0xFF);
+    }
+
+    return false;
 }
 
 function parsePrivateFramePairs(text, report) {
@@ -1586,6 +1837,9 @@ function parsePrivateFramePairs(text, report) {
 }
 
 function parsePrivatePayload(raw) {
+    const mixed = parsePrivateMixedPayload(raw);
+    if (mixed) return mixed;
+
     const compactHex = raw.replace(/\s+/g, '').toUpperCase();
     if (compactHex && compactHex.length % 2 === 0 && /^[0-9A-F]+$/.test(compactHex)) {
         const parsed = parseHexPayload(raw);
@@ -1598,6 +1852,20 @@ function parsePrivatePayload(raw) {
     const bytes = Array.from(new TextEncoder().encode(normalized));
     const hex = bytes.map(b => b.toString(16).toUpperCase().padStart(2, '0')).join('');
     return {bytes, hex, encoding: 'ascii'};
+}
+
+function parsePrivateMixedPayload(raw) {
+    const separatorIndex = raw.search(/[|｜]/);
+    if (separatorIndex < 0) return null;
+
+    const hexPart = raw.slice(0, separatorIndex).trim();
+    const compactHex = hexPart.replace(/\s+/g, '').toUpperCase();
+    if (!compactHex || compactHex.length % 2 !== 0 || !/^[0-9A-F]+$/.test(compactHex)) {
+        return null;
+    }
+
+    const parsed = parseHexPayload(hexPart);
+    return parsed ? {...parsed, encoding: 'hex'} : null;
 }
 
 function nextPrivateImportRuleName(rules) {
@@ -1621,6 +1889,46 @@ function parseHexPayload(raw) {
         bytes.push(val);
     }
     return {hex: hex.toUpperCase(), bytes};
+}
+
+function chooseBestHexPayload(candidates) {
+    let best = null;
+    candidates.forEach(candidate => {
+        const parsed = parseStrictHexPayload(candidate);
+        if (!parsed) return;
+        if (!best || parsed.bytes.length > best.bytes.length) {
+            best = parsed;
+        }
+    });
+    return best ? best.hex : '';
+}
+
+function parseStrictHexPayload(raw) {
+    if (!raw) return null;
+    const parts = String(raw).split('|');
+    for (let i = parts.length - 1; i >= 0; i--) {
+        const compactHex = parts[i].trim().replace(/\s+/g, '').toUpperCase();
+        if (!compactHex || compactHex.length % 2 !== 0 || !/^[0-9A-F]+$/.test(compactHex)) {
+            continue;
+        }
+        return parseHexPayload(compactHex);
+    }
+    return null;
+}
+
+function normalizeModbusImportBytes(bytes) {
+    return convertModbusTCPToRTU(bytes) || bytes;
+}
+
+function convertModbusTCPToRTU(bytes) {
+    if (!Array.isArray(bytes) || bytes.length < 8) return null;
+    const protocolId = (bytes[2] << 8) | bytes[3];
+    if (protocolId !== 0) return null;
+    const length = (bytes[4] << 8) | bytes[5];
+    if (length < 2 || length !== bytes.length - 6) return null;
+    const rtu = bytes.slice(6);
+    const crc = crc16(rtu);
+    return [...rtu, crc & 0xFF, (crc >> 8) & 0xFF];
 }
 
 function parseRequest(bytes, report) {
@@ -1662,12 +1970,14 @@ function parseResponse(bytes, protocol, report) {
 
 function parseTCPRequest(bytes) {
     if (bytes.length < 12) return null;
+    const transactionId = (bytes[0] << 8) | bytes[1];
     const protocolId = (bytes[2] << 8) | bytes[3];
     if (protocolId !== 0) return null;
     const length = (bytes[4] << 8) | bytes[5];
     if (length !== bytes.length - 6) return null;
     return {
         protocol: 'tcp',
+        transactionId,
         unitId: bytes[6],
         functionCode: bytes[7],
         startAddress: (bytes[8] << 8) | bytes[9],
@@ -1677,6 +1987,7 @@ function parseTCPRequest(bytes) {
 
 function parseTCPResponse(bytes) {
     if (bytes.length < 9) return null;
+    const transactionId = (bytes[0] << 8) | bytes[1];
     const protocolId = (bytes[2] << 8) | bytes[3];
     if (protocolId !== 0) return null;
     const length = (bytes[4] << 8) | bytes[5];
@@ -1687,7 +1998,7 @@ function parseTCPResponse(bytes) {
     const byteCount = bytes[8];
     if (bytes.length < 9 + byteCount) return null;
     const data = bytes.slice(9, 9 + byteCount);
-    return {protocol: 'tcp', unitId, functionCode, data};
+    return {protocol: 'tcp', transactionId, unitId, functionCode, data};
 }
 
 function parseRTURequest(bytes) {
@@ -1721,26 +2032,14 @@ function parseRTUResponse(bytes) {
 async function findOrCreateSlave(connId, slaveAddr, deviceName, report) {
     let node = deviceTree.find(n => n.connection.id === connId);
     if (!node) {
-        if (report && report.errors) report.errors.push('连接不存在');
+        if (report && report.errors) report.errors.push('?????');
         return null;
     }
 
     let slave = node.slaves.find(s => s.slaveAddr === slaveAddr);
     if (slave) return slave;
 
-    const normalizedName = (deviceName || '').trim().toLowerCase();
-    if (normalizedName) {
-        const sameNameInConn = node.slaves.find(s => s.name.trim().toLowerCase() === normalizedName);
-        if (sameNameInConn) return sameNameInConn;
-
-        const sameNameNode = deviceTree.find(n => n.slaves.some(s => s.name.trim().toLowerCase() === normalizedName));
-        if (sameNameNode && report && report.errors) {
-            report.errors.push(`设备名称已存在（端口${sameNameNode.connection.port}），请选择对应设备`);
-            return null;
-        }
-    }
-
-    const name = deviceName || `从站 ${slaveAddr}`;
+    const name = uniqueImportSlaveName(connId, deviceName || `?? ${slaveAddr}`, slaveAddr);
     try {
         await api.createSlave(connId, {name, slaveAddr});
         report.createdSlaves++;
@@ -1750,11 +2049,30 @@ async function findOrCreateSlave(connId, slaveAddr, deviceName, report) {
         return slave || null;
     } catch (e) {
         if (report && report.errors) {
-            const msg = e?.error || e?.message || '创建设备失败';
-            report.errors.push(`创建设备失败：${msg}`);
+            const msg = e?.error || e?.message || '??????';
+            report.errors.push(`???????${msg}`);
         }
         return null;
     }
+}
+
+function uniqueImportSlaveName(connId, baseName, slaveAddr) {
+    const trimmedBase = (baseName || `?? ${slaveAddr}`).trim() || `?? ${slaveAddr}`;
+    const used = new Set();
+    deviceTree.forEach(node => {
+        (node.slaves || []).forEach(slave => {
+            used.add(String(slave.name || '').trim().toLowerCase());
+        });
+    });
+    if (!used.has(trimmedBase.toLowerCase())) return trimmedBase;
+
+    let candidate = `${trimmedBase}-${slaveAddr}`;
+    let index = 1;
+    while (used.has(candidate.toLowerCase())) {
+        index++;
+        candidate = `${trimmedBase}-${slaveAddr}-${index}`;
+    }
+    return candidate;
 }
 
 function getRegisterEndAddr(reg) {
@@ -1952,7 +2270,7 @@ function openAddDeviceModal() {
     document.getElementById('slaveId').value = '';
     document.getElementById('connName').value = '';
     document.getElementById('connPort').value = '';
-    document.getElementById('slaveAddr').value = '1';
+    setSlaveAddrMode('specific', 1);
     showModal('connectionModal');
 }
 
@@ -1962,6 +2280,19 @@ if (addConnectionBtn) {
         openAddDeviceModal();
     };
 }
+
+document.querySelectorAll('input[name="slaveAddrMode"]').forEach(radio => {
+    radio.addEventListener('change', () => {
+        const input = document.getElementById('slaveAddr');
+        const currentAddr = input?.value || input?.dataset.lastSpecificAddr || 1;
+        if (radio.value === 'any') {
+            if (input && currentAddr) input.dataset.lastSpecificAddr = currentAddr;
+            setSlaveAddrMode('any');
+        } else {
+            setSlaveAddrMode('specific', input?.dataset.lastSpecificAddr || currentAddr || 1);
+        }
+    });
+});
 
 function editDevice(connId, slaveId) {
     const node = deviceTree.find(n => n.connection.id === connId);
@@ -1973,7 +2304,7 @@ function editDevice(connId, slaveId) {
     document.getElementById('slaveId').value = slaveId;
     document.getElementById('connName').value = slave.name;
     document.getElementById('connPort').value = node.connection.port;
-    document.getElementById('slaveAddr').value = slave.slaveAddr;
+    setSlaveAddrMode(Number(slave.slaveAddr) === 0 ? 'any' : 'specific', slave.slaveAddr);
     showModal('connectionModal');
 }
 
@@ -2027,6 +2358,7 @@ function getNextPort() {
     const maxPort = Math.max(...deviceTree.map(n => n.connection.port || 0));
     return maxPort + 1;
 }
+window.getNextPort = getNextPort;
 
 function normalizeDeviceName(name) {
     return name.trim().toLowerCase();
@@ -2038,6 +2370,11 @@ function isDuplicateDeviceName(name, excludeSlaveId) {
     return deviceTree.some(node => (
         node.slaves.some(slave => slave.id !== excludeSlaveId && normalizeDeviceName(slave.name) === normalized)
     ));
+}
+
+function hasAnyAddressDevice(port, excludeSlaveId) {
+    const node = deviceTree.find(n => Number(n.connection.port) === Number(port));
+    return !!node?.slaves.some(slave => slave.id !== excludeSlaveId && Number(slave.slaveAddr) === 0);
 }
 
 function buildCopyDeviceName(baseName) {
@@ -2057,6 +2394,7 @@ document.getElementById('connectionForm').onsubmit = async (e) => {
     const name = document.getElementById('connName').value.trim();
     const portInput = document.getElementById('connPort').value;
     const slaveAddrInput = document.getElementById('slaveAddr').value;
+    const slaveAddrMode = getSlaveAddrMode();
 
     let port = portInput ? parseInt(portInput) : getNextPort();
     if (!port || port < 1 || port > 65535) {
@@ -2065,8 +2403,11 @@ document.getElementById('connectionForm').onsubmit = async (e) => {
         return;
     }
 
-    let slaveAddr = slaveAddrInput ? parseInt(slaveAddrInput) : 1;
-    if (!slaveAddr || slaveAddr < 1 || slaveAddr > 247) {
+    let slaveAddr = 0;
+    if (slaveAddrMode !== 'any') {
+        slaveAddr = slaveAddrInput ? parseInt(slaveAddrInput) : 1;
+    }
+    if (slaveAddrMode !== 'any' && (!slaveAddr || slaveAddr < 1 || slaveAddr > 247)) {
         alert('请输入有效的从机地址 (1-247)');
         document.getElementById('slaveAddr').focus();
         return;
@@ -2074,11 +2415,17 @@ document.getElementById('connectionForm').onsubmit = async (e) => {
 
     const connId = document.getElementById('connId').value;
     const slaveId = document.getElementById('slaveId').value;
-    const slaveName = name || `从站${slaveAddr}`;
+    const slaveName = name || (slaveAddr === 0 ? '任意地址设备' : `从站${slaveAddr}`);
+    let openAfterSave = null;
 
     if (isDuplicateDeviceName(slaveName, slaveId)) {
         alert('设备名称不能重复');
         document.getElementById('connName').focus();
+        return;
+    }
+
+    if (slaveAddr === 0 && hasAnyAddressDevice(port, slaveId)) {
+        alert('该端口已有任意地址设备');
         return;
     }
 
@@ -2089,7 +2436,8 @@ document.getElementById('connectionForm').onsubmit = async (e) => {
                 alert('暂不支持修改端口，请删除后重新添加。');
                 return;
             }
-            await api.updateSlave(connId, slaveId, {name: slaveName, slaveAddr});
+            const savedSlave = await api.updateSlave(connId, slaveId, {name: slaveName, slaveAddr});
+            openAfterSave = {connId, slaveId: savedSlave?.id || slaveId};
         } else {
             let node = deviceTree.find(n => n.connection.port === port);
             let targetConnId = node?.connection.id;
@@ -2097,10 +2445,18 @@ document.getElementById('connectionForm').onsubmit = async (e) => {
                 const conn = await api.createConnection({name: `端口${port}`, port});
                 targetConnId = conn.id;
             }
-            await api.createSlave(targetConnId, {name: slaveName, slaveAddr});
+            const savedSlave = await api.createSlave(targetConnId, {name: slaveName, slaveAddr});
+            openAfterSave = {connId: targetConnId, slaveId: savedSlave?.id};
         }
         closeModal('connectionModal');
         await loadTree();
+        if (openAfterSave?.connId && openAfterSave?.slaveId) {
+            const node = deviceTree.find(n => n.connection.id === openAfterSave.connId);
+            const slave = node?.slaves.find(s => s.id === openAfterSave.slaveId);
+            if (node && slave) {
+                await openFirstRegTypeIfAny(node.connection, slave);
+            }
+        }
     } catch (e) {
         alert('保存失败: ' + (e.error || e.message));
     }

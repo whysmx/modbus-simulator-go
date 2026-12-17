@@ -192,6 +192,54 @@ func TestCreateConnection(t *testing.T) {
 	}
 }
 
+func TestCreateConnectionAutoPortUsesAllServiceTypes(t *testing.T) {
+	s := store.New()
+	tcp := &mockTCPServer{}
+	h := NewAPIHandler(s, tcp, 1502)
+
+	if err := s.CreateConnection(&model.Connection{
+		ID:          "autoportmodbusautoportmodbus01",
+		Name:        "Modbus",
+		Port:        1502,
+		ServiceType: model.ServiceTypeModbus,
+	}); err != nil {
+		t.Fatalf("CreateConnection modbus failed: %v", err)
+	}
+	if err := s.CreateConnection(&model.Connection{
+		ID:          "autoportprivateautoportprivate",
+		Name:        "Private",
+		Port:        1503,
+		ServiceType: model.ServiceTypePrivateProtocol,
+	}); err != nil {
+		t.Fatalf("CreateConnection private failed: %v", err)
+	}
+
+	body := bytes.NewBufferString(`{"name":"New Private","serviceType":1}`)
+	req := httptest.NewRequest("POST", "/api/connections", body)
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+
+	h.CreateConnection(w, req)
+
+	if w.Code != http.StatusCreated {
+		t.Fatalf("Status = %d, want %d. Body: %s", w.Code, http.StatusCreated, w.Body.String())
+	}
+
+	var conn model.Connection
+	if err := json.NewDecoder(w.Body).Decode(&conn); err != nil {
+		t.Fatalf("decode connection failed: %v", err)
+	}
+	if conn.Port != 1504 {
+		t.Fatalf("Port = %d, want 1504", conn.Port)
+	}
+	if conn.ServiceType != model.ServiceTypePrivateProtocol {
+		t.Fatalf("ServiceType = %d, want private", conn.ServiceType)
+	}
+	if len(tcp.startedPorts) != 1 || tcp.startedPorts[0] != 1504 {
+		t.Fatalf("startedPorts = %v, want [1504]", tcp.startedPorts)
+	}
+}
+
 func TestCreateSlave(t *testing.T) {
 	s := store.New()
 	tcp := &mockTCPServer{}
@@ -398,6 +446,14 @@ func TestCreateConnectionPortInUse(t *testing.T) {
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("Status = %d, want %d", w.Code, http.StatusBadRequest)
 	}
+
+	var resp ErrorResponse
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatalf("decode error response failed: %v", err)
+	}
+	if resp.Error != "端口 1502 已存在" {
+		t.Fatalf("error = %q, want %q", resp.Error, "端口 1502 已存在")
+	}
 }
 
 func TestCreateConnectionDuplicateName(t *testing.T) {
@@ -543,6 +599,14 @@ func TestUpdateConnectionPortInUse(t *testing.T) {
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("Status = %d, want %d", w.Code, http.StatusBadRequest)
 	}
+
+	var resp ErrorResponse
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatalf("decode error response failed: %v", err)
+	}
+	if resp.Error != "端口 1502 已存在" {
+		t.Fatalf("error = %q, want %q", resp.Error, "端口 1502 已存在")
+	}
 }
 
 func TestUpdateConnectionDuplicateName(t *testing.T) {
@@ -646,8 +710,8 @@ func TestCreateSlaveZeroAddr(t *testing.T) {
 
 	h.CreateSlave(w, req, conn.ID)
 
-	if w.Code != http.StatusBadRequest {
-		t.Errorf("Status = %d, want %d", w.Code, http.StatusBadRequest)
+	if w.Code != http.StatusCreated {
+		t.Errorf("Status = %d, want %d. Body: %s", w.Code, http.StatusCreated, w.Body.String())
 	}
 }
 

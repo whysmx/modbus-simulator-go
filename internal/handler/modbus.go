@@ -47,9 +47,9 @@ func (h *ModbusHandler) ReadInputRegisters(slaveID byte, startAddr, quantity uin
 
 // readBits reads coils or discrete inputs
 func (h *ModbusHandler) readBits(slaveID byte, startAddr, quantity uint16, regType model.RegisterType) ([]byte, error) {
-	slave, err := h.store.GetSlaveByAddress(h.connID, int(slaveID))
+	slave, err := h.findSlave(slaveID)
 	if err != nil {
-		return nil, protocol.ErrIllegalDataAddr
+		return nil, err
 	}
 
 	// Convert to logical address
@@ -67,9 +67,9 @@ func (h *ModbusHandler) readBits(slaveID byte, startAddr, quantity uint16, regTy
 
 // readRegisters reads holding or input registers
 func (h *ModbusHandler) readRegisters(slaveID byte, startAddr, quantity uint16, regType model.RegisterType) ([]byte, error) {
-	slave, err := h.store.GetSlaveByAddress(h.connID, int(slaveID))
+	slave, err := h.findSlave(slaveID)
 	if err != nil {
-		return nil, protocol.ErrIllegalDataAddr
+		return nil, err
 	}
 
 	// Convert to logical address
@@ -83,6 +83,20 @@ func (h *ModbusHandler) readRegisters(slaveID byte, startAddr, quantity uint16, 
 	}
 
 	return data, nil
+}
+
+func (h *ModbusHandler) findSlave(slaveID byte) (*model.Slave, error) {
+	slave, err := h.store.GetSlaveByAddress(h.connID, int(slaveID))
+	if err == nil {
+		return slave, nil
+	}
+
+	slave, err = h.store.GetSlaveByAddress(h.connID, 0)
+	if err == nil {
+		return slave, nil
+	}
+
+	return nil, protocol.ErrIllegalDataAddr
 }
 
 // toLogicalAddress converts 0-based PDU address to logical 1-based address
@@ -226,9 +240,9 @@ func (h *ModbusHandler) collectBitData(registers []*model.Register, logicalStart
 
 // WriteSingleCoil handles function code 0x05
 func (h *ModbusHandler) WriteSingleCoil(slaveID byte, address uint16, value []byte) error {
-	slave, err := h.store.GetSlaveByAddress(h.connID, int(slaveID))
+	slave, err := h.findSlave(slaveID)
 	if err != nil {
-		return protocol.ErrIllegalDataAddr
+		return err
 	}
 
 	logicalAddr := h.toLogicalAddress(address, model.Coil)
@@ -237,9 +251,9 @@ func (h *ModbusHandler) WriteSingleCoil(slaveID byte, address uint16, value []by
 
 // WriteSingleRegister handles function code 0x06
 func (h *ModbusHandler) WriteSingleRegister(slaveID byte, address uint16, value []byte) error {
-	slave, err := h.store.GetSlaveByAddress(h.connID, int(slaveID))
+	slave, err := h.findSlave(slaveID)
 	if err != nil {
-		return protocol.ErrIllegalDataAddr
+		return err
 	}
 
 	logicalAddr := h.toLogicalAddress(address, model.HoldingRegister)
@@ -248,9 +262,9 @@ func (h *ModbusHandler) WriteSingleRegister(slaveID byte, address uint16, value 
 
 // WriteMultipleCoils handles function code 0x0F
 func (h *ModbusHandler) WriteMultipleCoils(slaveID byte, startAddr, quantity uint16, data []byte) error {
-	slave, err := h.store.GetSlaveByAddress(h.connID, int(slaveID))
+	slave, err := h.findSlave(slaveID)
 	if err != nil {
-		return protocol.ErrIllegalDataAddr
+		return err
 	}
 
 	logicalStart := h.toLogicalAddress(startAddr, model.Coil)
@@ -259,9 +273,9 @@ func (h *ModbusHandler) WriteMultipleCoils(slaveID byte, startAddr, quantity uin
 
 // WriteMultipleRegisters handles function code 0x10
 func (h *ModbusHandler) WriteMultipleRegisters(slaveID byte, startAddr, quantity uint16, data []byte) error {
-	slave, err := h.store.GetSlaveByAddress(h.connID, int(slaveID))
+	slave, err := h.findSlave(slaveID)
 	if err != nil {
-		return protocol.ErrIllegalDataAddr
+		return err
 	}
 
 	logicalStart := h.toLogicalAddress(startAddr, model.HoldingRegister)

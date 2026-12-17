@@ -194,6 +194,7 @@
         const privateActions = document.getElementById('privateTreeActions');
         const privateTreeFooter = document.getElementById('privateTreeFooter');
         const modbusTreeFooter = document.getElementById('modbusTreeFooter');
+        const modbusRegisterFooter = document.getElementById('modbusRegisterFooter');
         if (importBtn) {
             importBtn.style.display = state.mode === MODE_PRIVATE ? 'none' : '';
             importBtn.textContent = '编辑';
@@ -201,9 +202,11 @@
         if (privateActions) privateActions.style.display = 'none';
         if (privateTreeFooter) privateTreeFooter.style.display = state.mode === MODE_PRIVATE ? 'block' : 'none';
         if (modbusTreeFooter) modbusTreeFooter.style.display = state.mode === MODE_PRIVATE ? 'none' : 'block';
+        if (modbusRegisterFooter) modbusRegisterFooter.style.display = state.mode === MODE_PRIVATE ? 'none' : '';
     }
 
     function enterModbusMode() {
+        if (typeof window.resetModbusContent === 'function') window.resetModbusContent();
         if (typeof window.loadTree === 'function') window.loadTree();
         if (typeof window.refreshTab === 'function') window.refreshTab();
         const content = document.getElementById('tabContent');
@@ -213,6 +216,8 @@
     }
 
     async function enterPrivateMode() {
+        if (typeof window.updateModbusRegisterFooter === 'function') window.updateModbusRegisterFooter(null);
+        document.getElementById('tabContent')?.classList.remove('modbus-register-view');
         try {
             await refreshPrivateData();
         } catch (e) {
@@ -275,7 +280,7 @@
             const expanded = state.expandedCategories.has(group.category);
             return `
                 <div class="tree-node tree-node-group private-tree-group">
-                    <div class="tree-node-content" data-private-category="${escapeAttr(group.category)}">
+                    <div class="tree-node-content${expanded ? ' is-expanded' : ''}" data-private-category="${escapeAttr(group.category)}">
                         <span class="tree-expand${expanded ? ' is-expanded' : ''}">›</span>
                         <span class="tree-label tree-label-group">
                             <span class="tree-label-group-name">${escapeHtml(group.category)}</span>
@@ -346,7 +351,6 @@
         groups.forEach((group) => {
             if (!state.knownCategories.has(group.category)) {
                 state.knownCategories.add(group.category);
-                state.expandedCategories.add(group.category);
             }
         });
         return groups;
@@ -931,8 +935,9 @@
     }
 
     function getNextPrivatePort() {
+        if (typeof window.getNextPort === 'function') return window.getNextPort();
         const ports = state.privateTree.map((node) => Number(node.connection.port || 0)).filter(Boolean);
-        return ports.length ? Math.max(...ports) + 1 : 2502;
+        return ports.length ? Math.max(...ports) + 1 : 1502;
     }
 
     function getNodeById(connId) {

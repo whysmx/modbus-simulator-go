@@ -199,6 +199,10 @@ main {
 }
 
 .tree-node-group > .tree-node-content {
+    font-weight: 400;
+}
+
+.tree-node-group > .tree-node-content.is-expanded {
     font-weight: 700;
 }
 
@@ -218,9 +222,13 @@ main {
     min-width: 0;
     flex: 1 1 auto;
     font-size: 0.92rem;
-    font-weight: 700;
+    font-weight: 400;
     color: #173f3c;
     letter-spacing: 0.05em;
+}
+
+.tree-node-group > .tree-node-content.is-expanded .tree-label-group-name {
+    font-weight: 700;
 }
 
 .tree-group-count {
@@ -450,6 +458,14 @@ main {
     overflow: auto;
     position: relative;
     background: transparent;
+}
+
+.tab-content.modbus-register-view {
+    padding-bottom: 0;
+}
+
+.tab-content.modbus-register-view .table-wrap {
+    padding-bottom: 0.75rem;
 }
 
 .empty-state {
@@ -892,6 +908,38 @@ main {
     font-weight: 600;
 }
 
+.address-mode {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+    margin-bottom: 0.55rem;
+}
+
+.address-mode-option {
+    display: flex !important;
+    align-items: center;
+    gap: 0.45rem;
+    min-height: 2.25rem;
+    margin: 0 !important;
+    padding: 0.5rem 0.65rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: #fff;
+    cursor: pointer;
+    font-weight: 500 !important;
+}
+
+.address-mode-option:has(input:checked) {
+    border-color: rgba(15, 106, 99, 0.65);
+    background: rgba(15, 106, 99, 0.08);
+    color: var(--primary);
+}
+
+.address-mode-option input {
+    width: auto;
+    margin: 0;
+}
+
 .switch-row {
     display: flex;
     align-items: center;
@@ -1095,6 +1143,25 @@ main {
     padding: 0.65rem 1.5rem 0.8rem;
     border-top: 1px solid var(--panel-border);
     background: rgba(250, 248, 244, 0.96);
+}
+
+.modbus-table-footer {
+    position: sticky;
+    bottom: 0;
+    z-index: 8;
+    margin-bottom: 0;
+    box-shadow: 0 -6px 16px rgba(42, 36, 28, 0.08);
+}
+
+.content-panel > .modbus-table-footer {
+    display: block;
+    position: static;
+    margin: 0;
+    border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+}
+
+.content-panel > .modbus-table-footer.is-visible {
+    display: block;
 }
 
 .content-footer-actions,

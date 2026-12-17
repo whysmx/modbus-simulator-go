@@ -80,6 +80,64 @@ func TestReadHoldingRegistersInvalidSlave(t *testing.T) {
 	}
 }
 
+func TestReadHoldingRegistersAnyAddressSlave(t *testing.T) {
+	s := store.New()
+	conn := &model.Connection{ID: "anyaddrconnanyaddrconnanyaddr01", Name: "Test", Port: 1502}
+	if err := s.CreateConnection(conn); err != nil {
+		t.Fatalf("CreateConnection failed: %v", err)
+	}
+
+	slave := &model.Slave{ID: "anyaddrslaveanyaddrslaveanyaddr", ConnID: conn.ID, Name: "Any", SlaveAddr: 0}
+	if err := s.CreateSlave(slave); err != nil {
+		t.Fatalf("CreateSlave failed: %v", err)
+	}
+	reg := &model.Register{ID: "anyaddrreganyaddrreganyaddrreg1", SlaveID: slave.ID, StartAddr: 40001, HexData: "1234"}
+	if err := s.CreateRegister(reg); err != nil {
+		t.Fatalf("CreateRegister failed: %v", err)
+	}
+
+	h := NewModbusHandler(s, conn.ID)
+	data, err := h.ReadHoldingRegisters(99, 0, 1)
+	if err != nil {
+		t.Fatalf("ReadHoldingRegisters with any-address slave failed: %v", err)
+	}
+	if len(data) != 2 || data[0] != 0x12 || data[1] != 0x34 {
+		t.Fatalf("Data = % X, want 12 34", data)
+	}
+}
+
+func TestReadHoldingRegistersPrefersExactSlaveOverAnyAddress(t *testing.T) {
+	s := store.New()
+	conn := &model.Connection{ID: "preferconnpreferconnpreferconn01", Name: "Test", Port: 1502}
+	if err := s.CreateConnection(conn); err != nil {
+		t.Fatalf("CreateConnection failed: %v", err)
+	}
+
+	anySlave := &model.Slave{ID: "preferanyslavepreferanyslavepref", ConnID: conn.ID, Name: "Any", SlaveAddr: 0}
+	exactSlave := &model.Slave{ID: "preferexactslavepreferexactslav", ConnID: conn.ID, Name: "Exact", SlaveAddr: 99}
+	if err := s.CreateSlave(anySlave); err != nil {
+		t.Fatalf("Create any slave failed: %v", err)
+	}
+	if err := s.CreateSlave(exactSlave); err != nil {
+		t.Fatalf("Create exact slave failed: %v", err)
+	}
+	if err := s.CreateRegister(&model.Register{ID: "preferanyregpreferanyregpreferan", SlaveID: anySlave.ID, StartAddr: 40001, HexData: "1111"}); err != nil {
+		t.Fatalf("Create any register failed: %v", err)
+	}
+	if err := s.CreateRegister(&model.Register{ID: "preferexactregpreferexactregpre", SlaveID: exactSlave.ID, StartAddr: 40001, HexData: "2222"}); err != nil {
+		t.Fatalf("Create exact register failed: %v", err)
+	}
+
+	h := NewModbusHandler(s, conn.ID)
+	data, err := h.ReadHoldingRegisters(99, 0, 1)
+	if err != nil {
+		t.Fatalf("ReadHoldingRegisters failed: %v", err)
+	}
+	if len(data) != 2 || data[0] != 0x22 || data[1] != 0x22 {
+		t.Fatalf("Data = % X, want 22 22", data)
+	}
+}
+
 func TestReadInputRegisters(t *testing.T) {
 	h, _ := setupTestHandler()
 
